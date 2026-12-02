@@ -1,5 +1,6 @@
 package com.martecyber.plugins.zap;
 
+import com.martecyber.ares.imports.parsers.XmlRawCapture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.martecyber.ares.assets.AssetLinkType;
 import com.martecyber.ares.assets.AssetType;
@@ -58,21 +59,30 @@ public class ZapXMLParser implements ImportParser {
                                                           // processed until </alertitem>
         Map<String, String> instance = null;            // fields of the <instance> currently open
         boolean inInstances = false;
+        XmlRawCapture alertCapture = null;
+        XmlRawCapture instanceCapture = null;
+        List<Object> instanceElements = null;
         String currentField = null;
         StringBuilder currentText = new StringBuilder();
 
         while (r.hasNext()) {
             int ev = r.next();
+            if (alertCapture != null) alertCapture.accept(r, ev);
+            if (instanceCapture != null) instanceCapture.accept(r, ev);
             if (ev == XMLStreamConstants.START_ELEMENT) {
                 String tag = r.getLocalName();
                 if ("alertitem".equals(tag)) {
                     alert = new LinkedHashMap<>();
                     instances = new ArrayList<>();
+                    instanceElements = new ArrayList<>();
+                    alertCapture = new XmlRawCapture(r, "instances");
                     currentField = null;
                 } else if ("instances".equals(tag) && alert != null) {
                     inInstances = true;
                 } else if ("instance".equals(tag) && inInstances) {
                     instance = new LinkedHashMap<>();
+                    // Headers and bodies are stored as the detection's HTTP sample instead.
+                    instanceCapture = new XmlRawCapture(r, "requestheader", "requestbody", "responseheader", "responsebody");
                     currentField = null;
                 } else if (alert != null) {
                     currentField = tag;
@@ -84,15 +94,19 @@ public class ZapXMLParser implements ImportParser {
                 String tag = r.getLocalName();
                 if ("instance".equals(tag) && instance != null) {
                     instances.add(instance);
+                    instanceElements.add(instanceCapture.value());
+                    instanceCapture = null;
                     instance = null;
                     currentField = null;
                 } else if ("instances".equals(tag)) {
                     inInstances = false;
                     currentField = null;
                 } else if ("alertitem".equals(tag) && alert != null) {
-                    for (Map<String, String> inst : instances) {
-                        processInstance(alert, inst, result, seenAssets);
+                    for (int i = 0; i < instances.size(); i++) {
+                        processInstance(alert, instances.get(i), alertCapture.value(), instanceElements.get(i),
+                            result, seenAssets);
                     }
+                    alertCapture = null;
                     alert = null;
                     instances = null;
                     currentField = null;
@@ -109,6 +123,7 @@ public class ZapXMLParser implements ImportParser {
     }
 
     private void processInstance(Map<String, String> alert, Map<String, String> instance,
+                                  Object alertElement, Object instanceElement,
                                   ParseResult result, Set<String> seenAssets) {
         String uri = instance.getOrDefault("uri", "");
         String name = firstNonBlank(alert.get("name"), alert.get("alert"), "Unknown vulnerability");
@@ -129,19 +144,12 @@ public class ZapXMLParser implements ImportParser {
         if (!solution.isBlank()) fullDesc.append("Solution: ").append(solution).append("\n\n");
         if (!reference.isBlank()) fullDesc.append("References: ").append(reference);
 
-        // Every field the alertitem/instance elements carried (confidence, otherinfo, evidence,
-        // attack, count, riskdesc, alertRef, ...), not the handful this parser's own title/
-        // description logic reads — alert/instance are already generic tag→text captures (see
-        // the walker above), so dumping them as-is is both complete and the simplest fix. The
-        // request/response header+body fields are excluded: they already get their own
-        // DetectionHttpSample storage below, so keeping them out of raw_data avoids silently
-        // duplicating a full HTTP transcript into the JSON viewer.
+        // The whole <alertitem> (tags and other nested blocks included) plus this instance.
         String raw;
         try {
-            Map<String, Object> rawMap = new LinkedHashMap<>(alert);
-            Map<String, String> instanceRaw = new LinkedHashMap<>(instance);
-            instanceRaw.keySet().removeAll(List.of("requestheader", "requestbody", "responseheader", "responsebody"));
-            rawMap.put("instance", instanceRaw);
+            Map<String, Object> rawMap = new LinkedHashMap<>();
+            if (alertElement instanceof Map<?, ?> fields) fields.forEach((k, v) -> rawMap.put(String.valueOf(k), v));
+            rawMap.put("instance", instanceElement);
             raw = MAPPER.writeValueAsString(rawMap);
         } catch (Exception e) { raw = "{}"; }
 
