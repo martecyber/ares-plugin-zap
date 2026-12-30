@@ -156,12 +156,7 @@ public class ZapXMLParser implements ImportParser {
         String templateId = "zap-" + (pluginId.isBlank()
             ? name.toLowerCase().replaceAll("[^a-z0-9]+", "-")
             : pluginId);
-        String path = pathOf(uri);
-        String suffix = !param.isBlank() ? param
-            : (path != null && !path.isBlank() && !"/".equals(path) ? path : null);
-        String fullTitle = name + (suffix != null ? " [" + suffix + "]" : "");
-
-        ParsedDetection pd = new ParsedDetection(fullTitle, severity, fullDesc.toString().trim(),
+        ParsedDetection pd = new ParsedDetection(name, severity, fullDesc.toString().trim(),
             endpointId, templateId, raw);
         // detected_at is the endpoint; affects the parent web application — same convention as
         // BurpXMLParser. Null when equal to endpointId (e.g. a root-path issue).
@@ -219,12 +214,6 @@ public class ZapXMLParser implements ImportParser {
             result.addLink(webAppId, endpointId, AssetLinkType.WEBAPP_ENDPOINT);
         }
         return new String[]{webAppId, endpointId};
-    }
-
-    private static String pathOf(String uriStr) {
-        try {
-            return new URI(uriStr.trim()).getRawPath();
-        } catch (Exception e) { return null; }
     }
 
     private static String firstNonBlank(String... values) {

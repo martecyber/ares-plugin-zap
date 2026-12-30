@@ -99,7 +99,7 @@ class ZapXMLParserTest {
         assertEquals(3, detections.size());
 
         ParsedDetection xss = detections.get(0);
-        assertEquals("Cross Site Scripting (Reflected) [q]", xss.getTitle());
+        assertEquals("Cross Site Scripting (Reflected)", xss.getTitle());
         assertEquals("high", xss.getSeverity());
         assertTrue(xss.getDescription().contains("Reflected XSS description."));
         // Trailing alertitem fields (parsed AFTER </instances> closes) must still reach the
@@ -109,7 +109,7 @@ class ZapXMLParserTest {
         assertEquals("zap-40012", xss.getSourceTemplateId());
 
         ParsedDetection xssOther = detections.get(1);
-        assertEquals("Cross Site Scripting (Reflected) [p]", xssOther.getTitle());
+        assertEquals("Cross Site Scripting (Reflected)", xssOther.getTitle());
         assertTrue(xssOther.getDescription().contains("Escape output."));
 
         ParsedDetection csrf = detections.get(2);
